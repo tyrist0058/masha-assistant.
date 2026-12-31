@@ -1,0 +1,9 @@
+{
+  "name": "Маша — ИИ-ассистент",
+  "short_name": "Маша",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#100d18",
+  "theme_color": "#171321",
+  "icons": []
+}
