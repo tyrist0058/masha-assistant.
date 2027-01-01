@@ -58,19 +58,34 @@
     composer.append(input, send);
     chat.appendChild(composer);
 
-    composer.addEventListener("submit", (event) => {
-      event.preventDefault();
+   composer.addEventListener("submit", async (event) => {
+  event.preventDefault();
 
-      const message = input.value.trim();
-      if (!message) return;
+  const message = input.value.trim();
+  if (!message) return;
 
-      addBubble(message, "user");
-      input.value = "";
+  addBubble(message, "user");
+  input.value = "";
+  send.disabled = true;
 
-      addBubble(
-        "Я получила сообщение. Пока мой ИИ-модуль ещё не подключён, поэтому я не могу сформировать настоящий ответ. Следующий этап — подключить безопасный сервер ИИ."
-      );
-    });
+  try {
+    if (!window.MashaAI || typeof window.MashaAI.ask !== "function") {
+      throw new Error("Модуль ИИ не найден");
+    }
+
+    status.textContent = "Маша думает...";
+    const answer = await window.MashaAI.ask(message);
+
+    addBubble(answer);
+    status.textContent = "Маша готова к общению";
+  } catch (error) {
+    addBubble("Не удалось получить ответ. Проверь подключение.");
+    status.textContent = "Ошибка подключения";
+    console.error(error);
+  } finally {
+    send.disabled = false;
+  }
+});
 
     input.focus();
     chat.scrollTop = chat.scrollHeight;
