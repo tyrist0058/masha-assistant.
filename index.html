@@ -51,9 +51,15 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 </main>
 <script>
 // НАСТРОЙКИ ИИ
-const AI_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
-const AI_MODELS = ["gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506", "Meta-Llama-3_3-70B-Instruct"];
-const LOCAL_MODEL = "Qwen3-1.7B-q4f16_1-MLC";
+const KILO = "https://api.kilo.ai/api/gateway/chat/completions";
+const OVH = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
+const CLOUD = [
+  [KILO, "kilo-auto/free"],
+  [OVH, "gpt-oss-120b"],
+  [OVH, "Mistral-Small-3.2-24B-Instruct-2506"]
+];
+const LOCAL_MODEL = "Qwen3-0.6B-q4f16_1-MLC";
+const CHARACTER = "Тебя зовут Маша. Ты весёлая и заботливая ассистентка. Отвечай по-русски, коротко.";
 
 const $ = s => document.querySelector(s);
 const apps = {
@@ -62,7 +68,7 @@ const apps = {
   "инстаграм":"instagram://", "музыку":"music://",
   "карты":"maps://", "спотифай":"spotify://"
 };
-const history = [{role:"system", content:"Ты Маша, дружелюбный ассистент. Отвечай по-русски, кратко."}];
+const history = [{role:"system", content:CHARACTER}];
 let mouthTimer, mouthValue = 0, live2d = false, localEngine;
 
 function setMouth(open, talking) {
@@ -117,14 +123,16 @@ function command(text) {
 }
 
 async function cloud(messages) {
-  for (const model of AI_MODELS) {
+  for (const [url, model] of CLOUD) {
     try {
-      const r = await fetch(AI_URL, {
+      const r = await fetch(url, {
         method: "POST",
         headers: {"Content-Type":"application/json"},
         body: JSON.stringify({model, messages})
       });
-      if (r.ok) return (await r.json()).choices[0].message.content;
+      if (!r.ok) continue;
+      const answer = (await r.json()).choices[0].message.content;
+      if (answer) return answer;
     } catch (e) {}
   }
   return null;
@@ -145,7 +153,7 @@ async function local(messages) {
 
 async function ask(text) {
   const messages = [...history, {role:"user", content:text}];
-  const answer = (!localEngine && await cloud(messages)) || await local(messages);
+  const answer = (await cloud(messages)) || (await local(messages));
   history.push({role:"user", content:text}, {role:"assistant", content:answer});
   if (history.length > 9) history.splice(1, 2);
   return answer;
