@@ -9,7 +9,10 @@
 *{box-sizing:border-box}
 body{margin:0;background:#171321;color:#f7f1ff;font-family:-apple-system,sans-serif}
 main{max-width:520px;margin:auto;height:100dvh;display:flex;flex-direction:column;padding:12px;padding-top:calc(12px + env(safe-area-inset-top))}
-svg{height:28vh;flex:none}
+svg,#pic{height:28vh;flex:none}
+#pic{object-fit:contain;display:none}
+.talk{animation:talk .4s infinite alternate}
+@keyframes talk{to{transform:translateY(-6px)}}
 #status{text-align:center;font-size:13px;color:#b8a9c9}
 #chat{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px 0}
 .b{background:#2b2237;border-radius:16px;padding:12px;max-width:85%;white-space:pre-wrap}
@@ -17,9 +20,19 @@ svg{height:28vh;flex:none}
 form{display:flex;gap:8px}
 input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:14px;border:1px solid #77698e;background:#211b2e;color:#fff}
 button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:16px}
+#start{position:fixed;inset:0;background:#171321;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9}
+#start button,#start label{width:260px;padding:16px;border-radius:16px;text-align:center;color:#171321}
+#start label{background:#2b2237;color:#fff}
 </style>
 </head>
 <body>
+<div id="start">
+  <h1>Маша</h1>
+  <button id="go">🎙 Начать разговор</button>
+  <label>Картинка: рот закрыт<input type="file" accept="image/*" id="f1" hidden></label>
+  <label>Картинка: рот открыт<input type="file" accept="image/*" id="f2" hidden></label>
+  <button id="reset">Обычная Маша</button>
+</div>
 <main>
 <svg viewBox="0 0 200 200">
   <circle cx="100" cy="100" r="85" fill="#594078"/>
@@ -28,6 +41,7 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
   <ellipse cx="123" cy="103" rx="8" ry="12" fill="#3a2460"/>
   <ellipse id="mouth" cx="100" cy="142" rx="11" ry="3" fill="#9b5367"/>
 </svg>
+<img id="pic" alt="">
 <div id="status">Маша готова</div>
 <div id="chat"></div>
 <form id="form">
@@ -36,10 +50,9 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 </form>
 </main>
 <script>
-// НАСТРОЙКИ ИИ: чтобы сменить ИИ, меняйте эти три строки
+// НАСТРОЙКИ ИИ
 const AI_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
 const AI_MODEL = "Mistral-Small-3.2-24B-Instruct-2506";
-const NEEDS_KEY = false;
 
 const $ = s => document.querySelector(s);
 const apps = {
@@ -51,6 +64,22 @@ const apps = {
 const history = [{role:"system", content:"Ты Маша, дружелюбный ассистент. Отвечай по-русски, кратко."}];
 let mouthTimer;
 
+function draw(open = false, talking = false) {
+  const src = (open && localStorage.getItem("open")) || localStorage.getItem("closed");
+  const pic = $("#pic"), svg = $("svg");
+  $("#mouth").setAttribute("ry", open ? 11 : 3);
+  pic.style.display = src ? "block" : "none";
+  svg.style.display = src ? "none" : "";
+  if (src && pic.getAttribute("src") !== src) pic.src = src;
+  pic.classList.toggle("talk", talking);
+  svg.classList.toggle("talk", talking);
+}
+
+function stopTalk() {
+  clearInterval(mouthTimer);
+  draw();
+}
+
 function add(text, cls = "") {
   const d = document.createElement("div");
   d.className = "b " + cls;
@@ -59,22 +88,17 @@ function add(text, cls = "") {
   d.scrollIntoView();
 }
 
-function stopMouth() {
-  clearInterval(mouthTimer);
-  $("#mouth").setAttribute("ry", 3);
-}
-
 function say(text) {
   add(text);
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ru-RU";
   u.onstart = () => {
-    stopMouth();
-    mouthTimer = setInterval(() =>
-      $("#mouth").setAttribute("ry", 2 + Math.random() * 10), 120);
+    stopTalk();
+    let open = false;
+    mouthTimer = setInterval(() => draw(open = !open, true), 160);
   };
-  u.onend = u.onerror = stopMouth;
+  u.onend = u.onerror = stopTalk;
   speechSynthesis.speak(u);
 }
 
@@ -96,24 +120,12 @@ function command(text) {
 }
 
 async function ask(text) {
-  const headers = {"Content-Type":"application/json"};
-  const keyName = "key:" + AI_URL;
-  if (NEEDS_KEY) {
-    let key = localStorage.getItem(keyName);
-    if (!key) {
-      key = (prompt("Вставьте API-ключ") || "").trim();
-      if (!key) throw new Error("Нет ключа");
-      localStorage.setItem(keyName, key);
-    }
-    headers.Authorization = "Bearer " + key;
-  }
   const messages = [...history, {role:"user", content:text}];
   const r = await fetch(AI_URL, {
     method: "POST",
-    headers,
+    headers: {"Content-Type":"application/json"},
     body: JSON.stringify({model:AI_MODEL, messages})
   });
-  if (r.status === 401) localStorage.removeItem(keyName);
   if (r.status === 429) throw new Error("Слишком часто, подождите минуту");
   if (!r.ok) throw new Error("Код " + r.status);
   const answer = (await r.json()).choices[0].message.content;
@@ -142,6 +154,39 @@ $("#form").addEventListener("submit", async e => {
   }
   btn.disabled = false;
 });
+
+function load(input, key) {
+  input.onchange = () => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      const k = Math.min(1, 600 / Math.max(img.width, img.height));
+      c.width = img.width * k;
+      c.height = img.height * k;
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      try {
+        localStorage.setItem(key, c.toDataURL("image/png"));
+        draw();
+        alert("Картинка сохранена");
+      } catch { alert("Картинка слишком большая"); }
+    };
+    img.src = URL.createObjectURL(input.files[0]);
+  };
+}
+load($("#f1"), "closed");
+load($("#f2"), "open");
+
+$("#reset").onclick = () => {
+  localStorage.removeItem("closed");
+  localStorage.removeItem("open");
+  draw();
+  alert("Готово");
+};
+$("#go").onclick = () => {
+  $("#start").remove();
+  say("Привет! Я Маша.");
+};
+draw();
 </script>
 </body>
 </html>
