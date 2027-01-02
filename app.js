@@ -79,9 +79,9 @@
     addBubble(answer);
     status.textContent = "Маша готова к общению";
   } catch (error) {
-    addBubble("Не удалось получить ответ. Проверь подключение.");
-    status.textContent = "Ошибка подключения";
-    console.error(error);
+    addBubble("Ошибка ИИ: " + (error?.message || String(error)));
+status.textContent = "Ошибка подключения";
+console.error(error);
   } finally {
     send.disabled = false;
   }
