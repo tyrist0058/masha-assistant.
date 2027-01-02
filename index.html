@@ -36,6 +36,11 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 </form>
 </main>
 <script>
+// НАСТРОЙКИ ИИ: чтобы сменить ИИ, меняйте эти три строки
+const AI_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
+const AI_MODEL = "Mistral-Small-3.2-24B-Instruct-2506";
+const NEEDS_KEY = false;
+
 const $ = s => document.querySelector(s);
 const apps = {
   "ютуб":"youtube://", "youtube":"youtube://",
@@ -44,7 +49,7 @@ const apps = {
   "карты":"maps://", "спотифай":"spotify://"
 };
 const history = [{role:"system", content:"Ты Маша, дружелюбный ассистент. Отвечай по-русски, кратко."}];
-let engine, mouthTimer;
+let mouthTimer;
 
 function add(text, cls = "") {
   const d = document.createElement("div");
@@ -91,19 +96,27 @@ function command(text) {
 }
 
 async function ask(text) {
-  if (!navigator.gpu) throw new Error("Нет WebGPU. Обнови iOS до 26 или новее.");
-  if (!engine) {
-    const webllm = await import("https://esm.run/@mlc-ai/web-llm");
-    engine = await webllm.CreateMLCEngine("Qwen3-0.6B-q4f16_1-MLC", {
-      initProgressCallback: p => $("#status").textContent = p.text
-    });
+  const headers = {"Content-Type":"application/json"};
+  const keyName = "key:" + AI_URL;
+  if (NEEDS_KEY) {
+    let key = localStorage.getItem(keyName);
+    if (!key) {
+      key = (prompt("Вставьте API-ключ") || "").trim();
+      if (!key) throw new Error("Нет ключа");
+      localStorage.setItem(keyName, key);
+    }
+    headers.Authorization = "Bearer " + key;
   }
   const messages = [...history, {role:"user", content:text}];
-  const r = await engine.chat.completions.create({
-    messages, extra_body:{enable_thinking:false}
+  const r = await fetch(AI_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({model:AI_MODEL, messages})
   });
-  const answer = r.choices[0].message.content
-    .replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  if (r.status === 401) localStorage.removeItem(keyName);
+  if (r.status === 429) throw new Error("Слишком часто, подождите минуту");
+  if (!r.ok) throw new Error("Код " + r.status);
+  const answer = (await r.json()).choices[0].message.content;
   history.push({role:"user", content:text}, {role:"assistant", content:answer});
   if (history.length > 9) history.splice(1, 2);
   return answer;
