@@ -50,9 +50,10 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 </form>
 </main>
 <script>
-// НАСТРОЙКИ ИИ: модели пробуются по очереди
+// НАСТРОЙКИ ИИ
 const AI_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
 const AI_MODELS = ["gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506", "Meta-Llama-3_3-70B-Instruct"];
+const LOCAL_MODEL = "Qwen3-1.7B-q4f16_1-MLC";
 
 const $ = s => document.querySelector(s);
 const apps = {
@@ -62,7 +63,7 @@ const apps = {
   "карты":"maps://", "спотифай":"spotify://"
 };
 const history = [{role:"system", content:"Ты Маша, дружелюбный ассистент. Отвечай по-русски, кратко."}];
-let mouthTimer, mouthValue = 0, live2d = false;
+let mouthTimer, mouthValue = 0, live2d = false, localEngine;
 
 function setMouth(open, talking) {
   mouthValue = open ? 0.8 : 0;
@@ -115,22 +116,39 @@ function command(text) {
   return false;
 }
 
+async function cloud(messages) {
+  for (const model of AI_MODELS) {
+    try {
+      const r = await fetch(AI_URL, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({model, messages})
+      });
+      if (r.ok) return (await r.json()).choices[0].message.content;
+    } catch (e) {}
+  }
+  return null;
+}
+
+async function local(messages) {
+  if (!localEngine) {
+    const webllm = await import("https://esm.run/@mlc-ai/web-llm");
+    localEngine = await webllm.CreateMLCEngine(LOCAL_MODEL, {
+      initProgressCallback: p => $("#status").textContent = p.text
+    });
+  }
+  const r = await localEngine.chat.completions.create({
+    messages, extra_body:{enable_thinking:false}
+  });
+  return r.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+
 async function ask(text) {
   const messages = [...history, {role:"user", content:text}];
-  let status = "";
-  for (const model of AI_MODELS) {
-    const r = await fetch(AI_URL, {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({model, messages})
-    });
-    if (!r.ok) { status = r.status; continue; }
-    const answer = (await r.json()).choices[0].message.content;
-    history.push({role:"user", content:text}, {role:"assistant", content:answer});
-    if (history.length > 9) history.splice(1, 2);
-    return answer;
-  }
-  throw new Error(status === 429 ? "Все модели заняты, подождите минуту" : "Код " + status);
+  const answer = (!localEngine && await cloud(messages)) || await local(messages);
+  history.push({role:"user", content:text}, {role:"assistant", content:answer});
+  if (history.length > 9) history.splice(1, 2);
+  return answer;
 }
 
 $("#form").addEventListener("submit", async e => {
@@ -154,7 +172,7 @@ $("#form").addEventListener("submit", async e => {
   btn.disabled = false;
 });
 
-// МОДЕЛЬ
+// МОДЕЛЬ ПЕРСОНАЖА
 function script(src) {
   return new Promise((ok, fail) => {
     const s = document.createElement("script");
