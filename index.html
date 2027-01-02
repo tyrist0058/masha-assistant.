@@ -20,20 +20,14 @@ svg,#pic{height:28vh;flex:none}
 form{display:flex;gap:8px}
 input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:14px;border:1px solid #77698e;background:#211b2e;color:#fff}
 button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:16px}
-#start{position:fixed;inset:0;background:#171321;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9}
-#start button,#start label{width:260px;padding:16px;border-radius:16px;text-align:center;color:#171321}
+#start{display:flex;flex-direction:column;align-items:center;gap:10px;overflow:auto}
+#start button,#start label{width:260px;padding:14px;border-radius:16px;text-align:center;color:#171321;flex:none}
 #start label{background:#2b2237;color:#fff}
+.menu #status,.menu #chat,.menu #form{display:none}
 </style>
 </head>
 <body>
-<div id="start">
-  <h1>Маша</h1>
-  <button id="go">🎙 Начать разговор</button>
-  <label>Картинка: рот закрыт<input type="file" accept="image/*" id="f1" hidden></label>
-  <label>Картинка: рот открыт<input type="file" accept="image/*" id="f2" hidden></label>
-  <button id="reset">Обычная Маша</button>
-</div>
-<main>
+<main class="menu">
 <svg viewBox="0 0 200 200">
   <circle cx="100" cy="100" r="85" fill="#594078"/>
   <circle cx="100" cy="112" r="62" fill="#f0cbd2"/>
@@ -42,6 +36,13 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
   <ellipse id="mouth" cx="100" cy="142" rx="11" ry="3" fill="#9b5367"/>
 </svg>
 <img id="pic" alt="">
+<div id="start">
+  <h1>Маша</h1>
+  <button id="go">🎙 Начать разговор</button>
+  <label>Картинка: рот закрыт<input type="file" accept="image/*" id="f1" hidden></label>
+  <label>Картинка: рот открыт<input type="file" accept="image/*" id="f2" hidden></label>
+  <button id="reset">Обычная Маша</button>
+</div>
 <div id="status">Маша готова</div>
 <div id="chat"></div>
 <form id="form">
@@ -184,6 +185,7 @@ $("#reset").onclick = () => {
 };
 $("#go").onclick = () => {
   $("#start").remove();
+  $("main").classList.remove("menu");
   say("Привет! Я Маша.");
 };
 draw();
