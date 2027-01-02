@@ -45,12 +45,13 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 <div id="status">Маша готова</div>
 <div id="chat"></div>
 <form id="form">
+  <button type="button" id="mic">🎤</button>
   <input id="input" placeholder="Напиши Маше…" autocomplete="off">
-  <button>➤</button>
+  <button id="send">➤</button>
 </form>
 </main>
 <script>
-// НАСТРОЙКИ ИИ
+// НАСТРОЙКИ
 const KILO = "https://api.kilo.ai/api/gateway/chat/completions";
 const OVH = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
 const CLOUD = [
@@ -60,12 +61,13 @@ const CLOUD = [
 ];
 const LOCAL_MODEL = "Qwen3-0.6B-q4f16_1-MLC";
 const CHARACTER = "Тебя зовут Маша. Ты весёлая и заботливая ассистентка. Отвечай по-русски, коротко.";
+const MUSIC_SHORTCUT = "Музыка";
 
 const $ = s => document.querySelector(s);
 const apps = {
   "ютуб":"youtube://", "youtube":"youtube://",
   "телеграм":"tg://", "ватсап":"whatsapp://",
-  "инстаграм":"instagram://", "музыку":"music://",
+  "инстаграм":"instagram://",
   "карты":"maps://", "спотифай":"spotify://"
 };
 const history = [{role:"system", content:CHARACTER}];
@@ -105,18 +107,29 @@ function say(text) {
   speechSynthesis.speak(u);
 }
 
+function runShortcut(name) {
+  location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent(name);
+}
+
 function command(text) {
-  const t = text.toLowerCase().replace(/[.!?]+$/, "");
+  const clean = text.replace(/[.!?,]/g, "").trim();
+  const t = clean.toLowerCase();
+
+  if (/^(включи|запусти|открой)( мне)?( приложение( для)?)? (музыку|музыка|музыки|плейлист)$/.test(t)) {
+    say("Включаю музыку");
+    runShortcut(MUSIC_SHORTCUT);
+    return true;
+  }
   let m = t.match(/^(?:открой|запусти)\s+(.+)$/);
   if (m && apps[m[1]]) {
     say("Открываю " + m[1]);
     location.href = apps[m[1]];
     return true;
   }
-  m = text.match(/^команда\s+(.+)$/i);
+  m = clean.match(/^команда\s+(.+)$/i);
   if (m) {
     say("Запускаю команду");
-    location.href = "shortcuts://run-shortcut?name=" + encodeURIComponent(m[1]);
+    runShortcut(m[1]);
     return true;
   }
   return false;
@@ -162,7 +175,7 @@ async function ask(text) {
 $("#form").addEventListener("submit", async e => {
   e.preventDefault();
   const text = $("#input").value.trim();
-  const btn = $("#form button");
+  const btn = $("#send");
   if (!text || btn.disabled) return;
   $("#input").value = "";
   add(text, "u");
@@ -179,6 +192,28 @@ $("#form").addEventListener("submit", async e => {
   }
   btn.disabled = false;
 });
+
+// МИКРОФОН
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  $("#mic").hidden = true;
+} else {
+  const rec = new SR();
+  rec.lang = "ru-RU";
+  rec.onstart = () => $("#mic").textContent = "🔴";
+  rec.onend = () => $("#mic").textContent = "🎤";
+  rec.onerror = e => $("#status").textContent = "Микрофон: " + e.error;
+  rec.onresult = e => {
+    $("#input").value = e.results[0][0].transcript;
+    $("#form").requestSubmit();
+  };
+  $("#mic").onclick = () => {
+    speechSynthesis.cancel();
+    stopTalk();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(" "));
+    rec.start();
+  };
+}
 
 // МОДЕЛЬ ПЕРСОНАЖА
 function script(src) {
