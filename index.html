@@ -9,8 +9,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:#171321;color:#f7f1ff;font-family:-apple-system,sans-serif}
 main{max-width:520px;margin:auto;height:100dvh;display:flex;flex-direction:column;padding:12px;padding-top:calc(12px + env(safe-area-inset-top))}
-svg,#pic{height:28vh;flex:none}
-#pic{object-fit:contain;display:none}
+#model{height:32vh;flex:none;display:flex;justify-content:center}
+#model>*{max-width:100%;height:100%;object-fit:contain}
 .talk{animation:talk .4s infinite alternate}
 @keyframes talk{to{transform:translateY(-6px)}}
 #status{text-align:center;font-size:13px;color:#b8a9c9}
@@ -20,14 +20,15 @@ svg,#pic{height:28vh;flex:none}
 form{display:flex;gap:8px}
 input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:14px;border:1px solid #77698e;background:#211b2e;color:#fff}
 button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:16px}
-#start{display:flex;flex-direction:column;align-items:center;gap:10px;overflow:auto}
-#start button,#start label{width:260px;padding:14px;border-radius:16px;text-align:center;color:#171321;flex:none}
+#start{display:flex;flex-direction:column;align-items:center;gap:12px}
+#start button,#start label{width:260px;padding:14px;border-radius:16px;text-align:center;color:#171321}
 #start label{background:#2b2237;color:#fff}
 .menu #status,.menu #chat,.menu #form{display:none}
 </style>
 </head>
 <body>
 <main class="menu">
+<div id="model">
 <svg viewBox="0 0 200 200">
   <circle cx="100" cy="100" r="85" fill="#594078"/>
   <circle cx="100" cy="112" r="62" fill="#f0cbd2"/>
@@ -35,13 +36,11 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
   <ellipse cx="123" cy="103" rx="8" ry="12" fill="#3a2460"/>
   <ellipse id="mouth" cx="100" cy="142" rx="11" ry="3" fill="#9b5367"/>
 </svg>
-<img id="pic" alt="">
+</div>
 <div id="start">
   <h1>Маша</h1>
   <button id="go">🎙 Начать разговор</button>
-  <label>Картинка: рот закрыт<input type="file" accept="image/*" id="f1" hidden></label>
-  <label>Картинка: рот открыт<input type="file" accept="image/*" id="f2" hidden></label>
-  <button id="reset">Обычная Маша</button>
+  <label>Модель ассистента<input type="file" id="file" accept=".zip,image/*" hidden></label>
 </div>
 <div id="status">Маша готова</div>
 <div id="chat"></div>
@@ -51,9 +50,9 @@ button{border:0;border-radius:14px;padding:0 16px;background:#a78bfa;font-size:1
 </form>
 </main>
 <script>
-// НАСТРОЙКИ ИИ
+// НАСТРОЙКИ ИИ: модели пробуются по очереди
 const AI_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
-const AI_MODEL = "gpt-oss-120b";
+const AI_MODELS = ["gpt-oss-120b", "Mistral-Small-3.2-24B-Instruct-2506", "Meta-Llama-3_3-70B-Instruct"];
 
 const $ = s => document.querySelector(s);
 const apps = {
@@ -63,22 +62,18 @@ const apps = {
   "карты":"maps://", "спотифай":"spotify://"
 };
 const history = [{role:"system", content:"Ты Маша, дружелюбный ассистент. Отвечай по-русски, кратко."}];
-let mouthTimer;
+let mouthTimer, mouthValue = 0, live2d = false;
 
-function draw(open = false, talking = false) {
-  const src = (open && localStorage.getItem("open")) || localStorage.getItem("closed");
-  const pic = $("#pic"), svg = $("svg");
-  $("#mouth").setAttribute("ry", open ? 11 : 3);
-  pic.style.display = src ? "block" : "none";
-  svg.style.display = src ? "none" : "";
-  if (src && pic.getAttribute("src") !== src) pic.src = src;
-  pic.classList.toggle("talk", talking);
-  svg.classList.toggle("talk", talking);
+function setMouth(open, talking) {
+  mouthValue = open ? 0.8 : 0;
+  const mouth = $("#mouth");
+  if (mouth) mouth.setAttribute("ry", open ? 11 : 3);
+  if (!live2d) $("#model").firstElementChild.classList.toggle("talk", talking);
 }
 
 function stopTalk() {
   clearInterval(mouthTimer);
-  draw();
+  setMouth(false, false);
 }
 
 function add(text, cls = "") {
@@ -97,7 +92,7 @@ function say(text) {
   u.onstart = () => {
     stopTalk();
     let open = false;
-    mouthTimer = setInterval(() => draw(open = !open, true), 160);
+    mouthTimer = setInterval(() => setMouth(open = !open, true), 160);
   };
   u.onend = u.onerror = stopTalk;
   speechSynthesis.speak(u);
@@ -122,17 +117,20 @@ function command(text) {
 
 async function ask(text) {
   const messages = [...history, {role:"user", content:text}];
-  const r = await fetch(AI_URL, {
-    method: "POST",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({model:AI_MODEL, messages})
-  });
-  if (r.status === 429) throw new Error("Слишком часто, подождите минуту");
-  if (!r.ok) throw new Error("Код " + r.status);
-  const answer = (await r.json()).choices[0].message.content;
-  history.push({role:"user", content:text}, {role:"assistant", content:answer});
-  if (history.length > 9) history.splice(1, 2);
-  return answer;
+  let status = "";
+  for (const model of AI_MODELS) {
+    const r = await fetch(AI_URL, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({model, messages})
+    });
+    if (!r.ok) { status = r.status; continue; }
+    const answer = (await r.json()).choices[0].message.content;
+    history.push({role:"user", content:text}, {role:"assistant", content:answer});
+    if (history.length > 9) history.splice(1, 2);
+    return answer;
+  }
+  throw new Error(status === 429 ? "Все модели заняты, подождите минуту" : "Код " + status);
 }
 
 $("#form").addEventListener("submit", async e => {
@@ -156,39 +154,104 @@ $("#form").addEventListener("submit", async e => {
   btn.disabled = false;
 });
 
-function load(input, key) {
-  input.onchange = () => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement("canvas");
-      const k = Math.min(1, 600 / Math.max(img.width, img.height));
-      c.width = img.width * k;
-      c.height = img.height * k;
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      try {
-        localStorage.setItem(key, c.toDataURL("image/png"));
-        draw();
-        alert("Картинка сохранена");
-      } catch { alert("Картинка слишком большая"); }
-    };
-    img.src = URL.createObjectURL(input.files[0]);
-  };
+// МОДЕЛЬ
+function script(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => fail(new Error("не загрузилась библиотека"));
+    document.head.append(s);
+  });
 }
-load($("#f1"), "closed");
-load($("#f2"), "open");
 
-$("#reset").onclick = () => {
-  localStorage.removeItem("closed");
-  localStorage.removeItem("open");
-  draw();
-  alert("Готово");
+let libs;
+function loadLibs() {
+  return libs || (libs = (async () => {
+    const cdn = "https://cdn.jsdelivr.net/npm/";
+    await script("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js");
+    await script(cdn + "pixi.js@6.5.10/dist/browser/pixi.min.js");
+    await script(cdn + "pixi-live2d-display@0.4.0/dist/cubism4.min.js");
+    await script(cdn + "jszip@3.10.1/dist/jszip.min.js");
+  })());
+}
+
+async function showLive2D(blob) {
+  await loadLibs();
+  const zip = await JSZip.loadAsync(blob);
+  const main = Object.keys(zip.files).find(n => n.endsWith(".model3.json") && !n.startsWith("__MACOSX"));
+  if (!main) throw new Error("в архиве нет файла .model3.json");
+  const dir = main.slice(0, main.lastIndexOf("/") + 1);
+  const urls = {};
+  for (const name in zip.files) {
+    if (zip.files[name].dir || !name.startsWith(dir)) continue;
+    let data = await zip.files[name].async("blob");
+    if (name.endsWith(".png")) data = new Blob([data], {type:"image/png"});
+    urls[name.slice(dir.length)] = URL.createObjectURL(data);
+  }
+  const json = JSON.parse(await zip.files[main].async("string"));
+  json.url = "model.model3.json";
+  const settings = new PIXI.live2d.Cubism4ModelSettings(json);
+  settings.resolveURL = p => urls[p.replace(/^\.\//, "")] || p;
+
+  const box = $("#model");
+  const w = box.clientWidth, h = box.clientHeight;
+  const app = new PIXI.Application({width:w, height:h, backgroundAlpha:0});
+  const model = await PIXI.live2d.Live2DModel.from(settings);
+  const k = Math.min(w / model.width, h / model.height);
+  model.scale.set(k);
+  model.anchor.set(0.5, 0.5);
+  model.position.set(w / 2, h / 2);
+  app.stage.addChild(model);
+  model.internalModel.on("beforeModelUpdate", () =>
+    model.internalModel.coreModel.setParameterValueById("ParamMouthOpenY", mouthValue));
+  live2d = true;
+  box.replaceChildren(app.view);
+}
+
+async function showModel(file, name) {
+  if (name.toLowerCase().endsWith(".zip")) return showLive2D(file);
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  await img.decode();
+  live2d = false;
+  $("#model").replaceChildren(img);
+}
+
+function db(mode, action) {
+  return new Promise((ok, fail) => {
+    const r = indexedDB.open("masha", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("files");
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => {
+      const q = action(r.result.transaction("files", mode).objectStore("files"));
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => fail(q.error);
+    };
+  });
+}
+
+$("#file").onchange = async () => {
+  const file = $("#file").files[0];
+  if (!file) return;
+  try {
+    await showModel(file, file.name);
+    await db("readwrite", s => s.put({name:file.name, data:file}, "model"));
+  } catch (err) {
+    alert("Не получилось: " + err.message);
+  }
+  $("#file").value = "";
 };
+
+db("readonly", s => s.get("model"))
+  .then(saved => saved && showModel(saved.data, saved.name))
+  .catch(err => alert("Модель не загрузилась: " + err.message));
+
 $("#go").onclick = () => {
   $("#start").remove();
   $("main").classList.remove("menu");
   say("Привет! Я Маша.");
 };
-draw();
 </script>
 </body>
 </html>
