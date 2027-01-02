@@ -31,9 +31,12 @@ window.MashaAI = {
         return await webllm.CreateMLCEngine(
           model.model_id,
           {
-            initProgressCallback: (progress) => {
-              console.log("Загрузка модели:", progress);
-            }
+          initProgressCallback: (progress) => {
+  const status = document.querySelector("#status");
+  if (status) {
+    status.textContent = progress.text;
+  }
+  console.log("Загрузка модели:", progress);
           }
         );
       })();
